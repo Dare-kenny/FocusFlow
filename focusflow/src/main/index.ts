@@ -1,41 +1,67 @@
-import { app, shell, BrowserWindow, ipcMain } from 'electron'
-import { join } from 'path'
-import { electronApp, optimizer, is } from '@electron-toolkit/utils'
-import icon from '../../resources/icon.png?asset'
+import 'dotenv/config'
+import { app, BrowserWindow, ipcMain } from 'electron'
+import { electronApp, optimizer } from '@electron-toolkit/utils'
 import { FocusEngine } from './engine/focusEngine'
 import { getActiveWindowOwnerName } from './sensors/activeWindow'
 import { getIdleSeconds } from './sensors/idle'
+import { createDashboardWindow } from './windows/dashboard'
+import { closeOverlays, showOverlays } from './windows/overlay'
+import { CHANNELS } from './ipc/channels'
 
-function createWindow(): void {
-  // Create the browser window.
-  const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
-    show: false,
-    autoHideMenuBar: true,
-    ...(process.platform === 'linux' ? { icon } : {}),
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      sandbox: false
+const RESTORATIVE_TIPS = [
+  'Look at something at least 20 feet away.',
+  'Roll your shoulders back and let them drop.',
+  'Blink slowly, ten times.',
+  'Stand up and stretch your arms overhead.',
+  'Take a few slow, deep breaths.'
+]
+
+// Reads a numeric env var, falling back (with a warning) if it's unset OR
+// set to something that doesn't parse — Number(undefined ?? fallback) is
+// fine, but Number(garbageString) silently returns NaN, which would make
+// every threshold comparison in the engine false forever.
+function envNumber(name: string, fallback: number): number {
+  const raw = process.env[name]
+  if (raw === undefined) return fallback
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed)) {
+    console.warn(`[config] ${name}="${raw}" is not a valid number, using default ${fallback}`)
+    return fallback
+  }
+  return parsed
+}
+
+// Wires real sensors into the pure engine and the engine's events into the
+// window manager — see the arrows in ARCHITECTURE.md §2's diagram.
+// monitoredApps/intervals are env-overridable until Phase 4 wires up the
+// real settings store; defaults match ARCHITECTURE.md §5.
+function startFocusEngine(): void {
+  const engine = new FocusEngine({
+    monitoredApps: (process.env['MONITORED_APPS'] ?? 'Code.exe,Code,WindowsTerminal.exe').split(
+      ','
+    ),
+    workIntervalSeconds: envNumber('WORK_INTERVAL_SECONDS', 20 * 60),
+    idleThresholdSeconds: envNumber('IDLE_THRESHOLD_SECONDS', 60)
+  })
+  const breakDurationSeconds = envNumber('BREAK_DURATION_SECONDS', 20)
+
+  engine.on((event) => {
+    console.log('[engine]', event)
+    if (event.type === 'breakDue') {
+      showOverlays({ tips: RESTORATIVE_TIPS, breakDurationSeconds })
+    } else if (event.type === 'breakCompleted' || event.type === 'breakSkipped') {
+      closeOverlays()
     }
   })
 
-  mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
-  })
+  ipcMain.on(CHANNELS.OVERLAY_SKIP, () => engine.skipBreak())
+  ipcMain.on(CHANNELS.OVERLAY_DONE, () => engine.completeBreak())
 
-  mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
-    return { action: 'deny' }
-  })
-
-  // HMR for renderer base on electron-vite cli.
-  // Load the remote URL for development or the local html file for production.
-  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
-    mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
-  } else {
-    mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
-  }
+  setInterval(async () => {
+    const activeApp = await getActiveWindowOwnerName()
+    const idleSeconds = getIdleSeconds()
+    engine.tick({ activeApp, idleSeconds })
+  }, 1000)
 }
 
 // This method will be called when Electron has finished
@@ -55,33 +81,13 @@ app.whenReady().then(() => {
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))
 
-  // Phase 1 console demo — see ARCHITECTURE.md §8. No UI yet: real sensors
-  // drive the engine and its events are logged. monitoredApps/intervals are
-  // hardcoded here until Phase 4 wires up the real settings store.
-  if (process.env['RUN_ENGINE']) {
-    const engine = new FocusEngine({
-      monitoredApps: (process.env['MONITORED_APPS'] ?? 'Code.exe,Code,WindowsTerminal.exe').split(
-        ','
-      ),
-      workIntervalSeconds: 20,
-      idleThresholdSeconds: 60
-    })
-    engine.on((event) => console.log('[engine]', event))
-
-    setInterval(async () => {
-      const activeApp = await getActiveWindowOwnerName()
-      const idleSeconds = getIdleSeconds()
-      engine.tick({ activeApp, idleSeconds })
-    }, 1000)
-    return
-  }
-
-  createWindow()
+  createDashboardWindow()
+  startFocusEngine()
 
   app.on('activate', function () {
     // On macOS it's common to re-create a window in the app when the
     // dock icon is clicked and there are no other windows open.
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+    if (BrowserWindow.getAllWindows().length === 0) createDashboardWindow()
   })
 })
 

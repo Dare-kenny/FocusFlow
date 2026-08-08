@@ -13,7 +13,6 @@
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
-    "dev:engine": "cross-env RUN_ENGINE=true electron-vite dev",
     "test": "vitest run",
     "build": "npm run typecheck && electron-vite build",
     "postinstall": "electron-builder install-app-deps",
@@ -26,6 +25,7 @@
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
     "active-win": "^8.2.1",
+    "dotenv": "^17.4.2",
     "electron-updater": "^6.3.9"
   },
   "devDependencies": {
