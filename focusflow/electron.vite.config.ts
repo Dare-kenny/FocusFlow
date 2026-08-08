@@ -8,7 +8,15 @@ export default defineConfig({
   renderer: {
     resolve: {
       alias: {
-        '@renderer': resolve('src/renderer/src')
+        '@renderer': resolve('src/renderer/dashboard/src')
+      }
+    },
+    build: {
+      rollupOptions: {
+        input: {
+          dashboard: resolve(__dirname, 'src/renderer/dashboard/index.html'),
+          overlay: resolve(__dirname, 'src/renderer/overlay/index.html')
+        }
       }
     },
     plugins: [react()]
