@@ -1,10 +1,15 @@
 {
   "name": "focusflow",
-  "version": "1.0.0",
-  "description": "An Electron application with React and TypeScript",
+  "version": "0.1.0",
+  "description": "A local-first, context-aware desktop eye-break assistant that implements the 20-20-20 rule.",
   "main": "./out/main/index.js",
-  "author": "example.com",
-  "homepage": "https://electron-vite.org",
+  "author": "Dare-Kenny",
+  "license": "MIT",
+  "homepage": "https://github.com/Dare-kenny/FocusFlow",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Dare-kenny/FocusFlow"
+  },
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",
@@ -27,7 +32,6 @@
     "@electron-toolkit/utils": "^4.0.0",
     "dotenv": "^17.4.2",
     "electron-store": "^11.0.2",
-    "electron-updater": "^6.3.9",
     "get-windows": "^9.3.0"
   },
   "devDependencies": {
