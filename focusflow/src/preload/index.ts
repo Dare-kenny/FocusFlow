@@ -1,7 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import { CHANNELS, type OverlayShowPayload } from '../main/ipc/channels'
+import {
+  CHANNELS,
+  type OverlayShowPayload,
+  type Settings,
+  type WeeklyStats
+} from '../main/ipc/channels'
 
 // Custom APIs for renderer
 const api = {
@@ -17,6 +22,19 @@ const api = {
     },
     done(): void {
       ipcRenderer.send(CHANNELS.OVERLAY_DONE)
+    }
+  },
+  settings: {
+    get(): Promise<Settings> {
+      return ipcRenderer.invoke(CHANNELS.SETTINGS_GET)
+    },
+    set(partial: Partial<Settings>): Promise<Settings> {
+      return ipcRenderer.invoke(CHANNELS.SETTINGS_SET, partial)
+    }
+  },
+  stats: {
+    week(): Promise<WeeklyStats> {
+      return ipcRenderer.invoke(CHANNELS.STATS_WEEK)
     }
   }
 }

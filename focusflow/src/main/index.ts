@@ -8,6 +8,8 @@ import { createDashboardWindow } from './windows/dashboard'
 import { closeOverlay, showOverlay } from './windows/overlay'
 import { createTray, type FocusController } from './windows/tray'
 import { CHANNELS } from './ipc/channels'
+import { getSettings, updateSettings, type Settings } from './store/settings'
+import { getWeeklyStats, recordBreakEvent } from './store/events'
 
 // Without this, launching a second copy would start a second sensor loop
 // and fire two independent sets of break overlays — see ARCHITECTURE.md §8
@@ -30,7 +32,9 @@ const RESTORATIVE_TIPS = [
 // Reads a numeric env var, falling back (with a warning) if it's unset OR
 // set to something that doesn't parse — Number(undefined ?? fallback) is
 // fine, but Number(garbageString) silently returns NaN, which would make
-// every threshold comparison in the engine false forever.
+// every threshold comparison in the engine false forever. The fallback is
+// the persisted setting's value, so .env acts as a dev-only override on
+// top of the real settings store rather than a replacement for it.
 function envNumber(name: string, fallback: number): number {
   const raw = process.env[name]
   if (raw === undefined) return fallback
@@ -42,24 +46,34 @@ function envNumber(name: string, fallback: number): number {
   return parsed
 }
 
-// Wires real sensors into the pure engine and the engine's events into the
-// window manager — see the arrows in ARCHITECTURE.md §2's diagram.
-// monitoredApps/intervals are env-overridable until Phase 4 wires up the
-// real settings store; defaults match ARCHITECTURE.md §5.
-function startFocusEngine(): FocusController {
-  const engine = new FocusEngine({
-    monitoredApps: (process.env['MONITORED_APPS'] ?? 'Code.exe,Code,WindowsTerminal.exe').split(
-      ','
-    ),
-    workIntervalSeconds: envNumber('WORK_INTERVAL_SECONDS', 20 * 60),
-    idleThresholdSeconds: envNumber('IDLE_THRESHOLD_SECONDS', 60)
-  })
-  const breakDurationSeconds = envNumber('BREAK_DURATION_SECONDS', 20)
+function resolveMonitoredApps(settingsValue: string[]): string[] {
+  const raw = process.env['MONITORED_APPS']
+  return raw !== undefined ? raw.split(',') : settingsValue
+}
 
-  // The id of the monitored app's window, as of the most recent tick where
-  // it was actually being tracked — this is what lets the overlay follow
-  // that specific window instead of covering the whole screen.
+// Wires real sensors into the pure engine and the engine's events into the
+// window manager — see the arrows in ARCHITECTURE.md §2's diagram. Settings
+// are read once at startup from the persisted store (ARCHITECTURE.md §5);
+// .env values, if set, override them for this run only — dev convenience,
+// not persisted. Changing settings via settings:set takes effect on the
+// next restart, matching Phase 4's exit criteria rather than requiring the
+// engine to be reconfigured live mid-session.
+async function startFocusEngine(): Promise<FocusController> {
+  const settings = await getSettings()
+
+  const engine = new FocusEngine({
+    monitoredApps: resolveMonitoredApps(settings.monitoredApps),
+    workIntervalSeconds: envNumber('WORK_INTERVAL_SECONDS', settings.workIntervalMinutes * 60),
+    idleThresholdSeconds: envNumber('IDLE_THRESHOLD_SECONDS', settings.idleThresholdSeconds)
+  })
+  const breakDurationSeconds = envNumber('BREAK_DURATION_SECONDS', settings.breakDurationSeconds)
+
+  // The monitored app's window id and owner name, as of the most recent
+  // tick where it was actually being tracked — this is what lets the
+  // overlay follow that specific window, and what gets logged as the
+  // triggering app once the break ends.
   let currentWindowId: number | null = null
+  let currentTriggeringApp: string | null = null
 
   engine.on((event) => {
     console.log('[engine]', event)
@@ -67,6 +81,10 @@ function startFocusEngine(): FocusController {
       showOverlay({ tips: RESTORATIVE_TIPS, breakDurationSeconds, windowId: currentWindowId })
     } else if (event.type === 'breakCompleted' || event.type === 'breakSkipped') {
       closeOverlay()
+      const outcome = event.type === 'breakCompleted' ? 'completed' : 'skipped'
+      recordBreakEvent(outcome, currentTriggeringApp ?? 'unknown').catch((error) =>
+        console.error('[store] failed to record break event', error)
+      )
     }
   })
 
@@ -85,6 +103,7 @@ function startFocusEngine(): FocusController {
     engine.tick({ activeApp: info?.ownerName ?? null, idleSeconds })
     if (info && engine.getState() === 'Tracking') {
       currentWindowId = info.windowId
+      currentTriggeringApp = info.ownerName
     }
   }, 1000)
 
@@ -99,7 +118,7 @@ function startFocusEngine(): FocusController {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.electron')
 
@@ -113,15 +132,22 @@ app.whenReady().then(() => {
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))
 
+  ipcMain.handle(CHANNELS.SETTINGS_GET, () => getSettings())
+  ipcMain.handle(CHANNELS.SETTINGS_SET, (_event, partial: Partial<Settings>) =>
+    updateSettings(partial)
+  )
+  ipcMain.handle(CHANNELS.STATS_WEEK, () => getWeeklyStats())
+
   // Only touches the real Windows startup registry for packaged builds —
   // never during `npm run dev`, which would otherwise add the raw electron
   // dev binary to the developer's actual login items.
   if (app.isPackaged) {
-    app.setLoginItemSettings({ openAtLogin: true })
+    const settings = await getSettings()
+    app.setLoginItemSettings({ openAtLogin: settings.launchAtStartup })
   }
 
   createDashboardWindow()
-  const focusController = startFocusEngine()
+  const focusController = await startFocusEngine()
   // Held in a module-level variable — Electron garbage-collects (and
   // silently removes) a Tray that nothing keeps a reference to.
   tray = createTray(focusController, () => createDashboardWindow())
