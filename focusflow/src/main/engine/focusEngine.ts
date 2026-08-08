@@ -87,11 +87,12 @@ export class FocusEngine {
   private transitionTo(next: FocusState): void {
     const previous = this.state
     if (previous === next) return
+    const endedSessionSeconds = previous === 'Tracking' ? this.accumulatedSeconds : undefined
     this.state = next
     // On leaving Tracking, reset rather than freeze — see ARCHITECTURE.md §4.
     // Sixty idle seconds already gave the eyes the rest a break would have.
     if (next !== 'Tracking') this.accumulatedSeconds = 0
-    this.emit({ type: 'stateChanged', state: next, previous })
+    this.emit({ type: 'stateChanged', state: next, previous, endedSessionSeconds })
   }
 
   private emit(event: FocusEngineEvent): void {

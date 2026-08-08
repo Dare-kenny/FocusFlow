@@ -1,9 +1,11 @@
 import { app, Menu, nativeImage, Tray } from 'electron'
 import icon from '../../../resources/icon.png?asset'
+import type { EngineStatePayload } from '../ipc/channels'
 
 export interface FocusController {
   pauseForOneHour: () => void
   breakNow: () => void
+  getState: () => EngineStatePayload
 }
 
 // Background app behaviour — see ARCHITECTURE.md §8 Phase 3. The returned

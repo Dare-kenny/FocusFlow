@@ -1,15 +1,16 @@
 import 'dotenv/config'
-import { app, ipcMain, type Tray } from 'electron'
+import { app, dialog, ipcMain, Notification, type Tray } from 'electron'
+import { basename } from 'path'
 import { electronApp, optimizer } from '@electron-toolkit/utils'
 import { FocusEngine } from './engine/focusEngine'
 import { getActiveWindowInfo } from './sensors/activeWindow'
 import { getIdleSeconds } from './sensors/idle'
-import { createDashboardWindow } from './windows/dashboard'
+import { createDashboardWindow, getDashboardWindow } from './windows/dashboard'
 import { closeOverlay, showOverlay } from './windows/overlay'
 import { createTray, type FocusController } from './windows/tray'
-import { CHANNELS } from './ipc/channels'
+import { CHANNELS, type EngineStatePayload } from './ipc/channels'
 import { getSettings, updateSettings, type Settings } from './store/settings'
-import { getWeeklyStats, recordBreakEvent } from './store/events'
+import { getWeeklyStats, recordBreakEvent, recordWorkSession } from './store/events'
 
 // Without this, launching a second copy would start a second sensor loop
 // and fire two independent sets of break overlays — see ARCHITECTURE.md §8
@@ -51,6 +52,14 @@ function resolveMonitoredApps(settingsValue: string[]): string[] {
   return raw !== undefined ? raw.split(',') : settingsValue
 }
 
+// Windows chrome, not real user-facing apps — nobody wants their break timer
+// tracking "how long was the taskbar's shell process open."
+const OS_CHROME_PROCESSES = new Set([
+  'Windows Explorer',
+  'Windows Shell Experience Host',
+  'Windows Terminal Host'
+])
+
 // Wires real sensors into the pure engine and the engine's events into the
 // window manager — see the arrows in ARCHITECTURE.md §2's diagram. Settings
 // are read once at startup from the persisted store (ARCHITECTURE.md §5);
@@ -61,9 +70,11 @@ function resolveMonitoredApps(settingsValue: string[]): string[] {
 async function startFocusEngine(): Promise<FocusController> {
   const settings = await getSettings()
 
+  const workIntervalSeconds = envNumber('WORK_INTERVAL_SECONDS', settings.workIntervalMinutes * 60)
+  const monitoredApps = resolveMonitoredApps(settings.monitoredApps)
   const engine = new FocusEngine({
-    monitoredApps: resolveMonitoredApps(settings.monitoredApps),
-    workIntervalSeconds: envNumber('WORK_INTERVAL_SECONDS', settings.workIntervalMinutes * 60),
+    monitoredApps,
+    workIntervalSeconds,
     idleThresholdSeconds: envNumber('IDLE_THRESHOLD_SECONDS', settings.idleThresholdSeconds)
   })
   const breakDurationSeconds = envNumber('BREAK_DURATION_SECONDS', settings.breakDurationSeconds)
@@ -75,15 +86,43 @@ async function startFocusEngine(): Promise<FocusController> {
   let currentWindowId: number | null = null
   let currentTriggeringApp: string | null = null
 
+  function computeStatePayload(): EngineStatePayload {
+    return {
+      state: engine.getState(),
+      accumulatedSeconds: engine.getAccumulatedSeconds(),
+      remainingSeconds: Math.max(workIntervalSeconds - engine.getAccumulatedSeconds(), 0),
+      workIntervalSeconds
+    }
+  }
+
+  function broadcastState(): void {
+    const dashboard = getDashboardWindow()
+    if (!dashboard) return
+    dashboard.webContents.send(CHANNELS.ENGINE_STATE, computeStatePayload())
+  }
+
   engine.on((event) => {
     console.log('[engine]', event)
+    broadcastState()
     if (event.type === 'breakDue') {
-      showOverlay({ tips: RESTORATIVE_TIPS, breakDurationSeconds, windowId: currentWindowId })
+      showOverlay({
+        tips: RESTORATIVE_TIPS,
+        breakDurationSeconds,
+        windowId: currentWindowId,
+        soundEnabled: settings.soundEnabled
+      })
+      if (settings.desktopNotificationsEnabled && Notification.isSupported()) {
+        new Notification({ title: 'FocusFlow', body: 'Time to look away for a moment.' }).show()
+      }
     } else if (event.type === 'breakCompleted' || event.type === 'breakSkipped') {
       closeOverlay()
       const outcome = event.type === 'breakCompleted' ? 'completed' : 'skipped'
       recordBreakEvent(outcome, currentTriggeringApp ?? 'unknown').catch((error) =>
         console.error('[store] failed to record break event', error)
+      )
+    } else if (event.type === 'stateChanged' && event.endedSessionSeconds) {
+      recordWorkSession(event.endedSessionSeconds).catch((error) =>
+        console.error('[store] failed to record work session', error)
       )
     }
   })
@@ -100,7 +139,14 @@ async function startFocusEngine(): Promise<FocusController> {
     if (Date.now() < pausedUntil) return
     const info = await getActiveWindowInfo()
     const idleSeconds = getIdleSeconds()
-    engine.tick({ activeApp: info?.ownerName ?? null, idleSeconds })
+    // Apps added via the running-apps checklist are stored by ownerName
+    // ("Google Chrome"); apps added via the file-picker are stored by
+    // exeName ("chrome.exe") since we can't know a not-running app's
+    // friendly display name. Match whichever the configured list actually
+    // contains, so both ways of adding an app work.
+    const activeApp =
+      info && monitoredApps.includes(info.exeName) ? info.exeName : (info?.ownerName ?? null)
+    engine.tick({ activeApp, idleSeconds })
     if (info && engine.getState() === 'Tracking') {
       currentWindowId = info.windowId
       currentTriggeringApp = info.ownerName
@@ -111,7 +157,8 @@ async function startFocusEngine(): Promise<FocusController> {
     pauseForOneHour: () => {
       pausedUntil = Date.now() + 60 * 60 * 1000
     },
-    breakNow: () => engine.forceBreak()
+    breakNow: () => engine.forceBreak(),
+    getState: computeStatePayload
   }
 }
 
@@ -138,6 +185,45 @@ app.whenReady().then(async () => {
   )
   ipcMain.handle(CHANNELS.STATS_WEEK, () => getWeeklyStats())
 
+  // apps:running backs the settings/onboarding app picker — deduplicated
+  // owner names from every currently open window, excluding this app's own
+  // windows (matched by executable path, not display name, since that
+  // varies between dev and packaged builds) and OS chrome processes.
+  ipcMain.handle(CHANNELS.APPS_RUNNING, async () => {
+    const { openWindows } = await import('get-windows')
+    const windows = await openWindows()
+    const names = new Set<string>()
+    for (const window of windows) {
+      if (window.owner.path === process.execPath) continue
+      if (OS_CHROME_PROCESSES.has(window.owner.name)) continue
+      names.add(window.owner.name)
+    }
+    return [...names].sort((a, b) => a.localeCompare(b))
+  })
+
+  // Lets a user monitor an app that isn't currently running by picking its
+  // executable directly, rather than only choosing from open windows.
+  // defaultPath opens straight into Program Files — without it the dialog
+  // starts wherever the OS defaults to (usually Documents), and finding a
+  // real installed app's .exe several folders deep is tedious.
+  ipcMain.handle(CHANNELS.APPS_PICK_EXECUTABLE, async () => {
+    const dashboard = getDashboardWindow()
+    const options: Electron.OpenDialogOptions = {
+      title: 'Choose an application to monitor',
+      defaultPath: process.env['ProgramFiles'],
+      properties: ['openFile'],
+      filters: [
+        { name: 'Applications', extensions: ['exe'] },
+        { name: 'All files', extensions: ['*'] }
+      ]
+    }
+    const result = dashboard
+      ? await dialog.showOpenDialog(dashboard, options)
+      : await dialog.showOpenDialog(options)
+    if (result.canceled || result.filePaths.length === 0) return null
+    return basename(result.filePaths[0])
+  })
+
   // Only touches the real Windows startup registry for packaged builds —
   // never during `npm run dev`, which would otherwise add the raw electron
   // dev binary to the developer's actual login items.
@@ -148,6 +234,11 @@ app.whenReady().then(async () => {
 
   createDashboardWindow()
   const focusController = await startFocusEngine()
+  // Pull-based counterpart to the push in broadcastState() — lets the
+  // dashboard fetch a snapshot on mount instead of waiting for the next
+  // engine event, which could be seconds away (or a race with when its
+  // listener is actually set up).
+  ipcMain.handle(CHANNELS.ENGINE_STATE, () => focusController.getState())
   // Held in a module-level variable — Electron garbage-collects (and
   // silently removes) a Tray that nothing keeps a reference to.
   tray = createTray(focusController, () => createDashboardWindow())
