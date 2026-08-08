@@ -119,6 +119,26 @@ describe('FocusEngine', () => {
     expect(engine.getAccumulatedSeconds()).toBe(0)
   })
 
+  it('reports the ended session duration when leaving Tracking', () => {
+    const engine = new FocusEngine(baseConfig)
+    const stateChanges: Array<{ state: string; endedSessionSeconds?: number }> = []
+    engine.on((event) => {
+      if (event.type === 'stateChanged') {
+        stateChanges.push({ state: event.state, endedSessionSeconds: event.endedSessionSeconds })
+      }
+    })
+
+    engine.tick({ activeApp: 'VSCode', idleSeconds: 0 }) // -> Tracking
+    engine.tick({ activeApp: 'VSCode', idleSeconds: 0 })
+    engine.tick({ activeApp: 'VSCode', idleSeconds: 3 }) // -> Paused, 2-second session ended
+
+    const pausedTransition = stateChanges.find((change) => change.state === 'Paused')
+    expect(pausedTransition?.endedSessionSeconds).toBe(2)
+
+    const trackingTransition = stateChanges.find((change) => change.state === 'Tracking')
+    expect(trackingTransition?.endedSessionSeconds).toBeUndefined()
+  })
+
   it('forceBreak is a no-op when already in Break', () => {
     const engine = new FocusEngine({ ...baseConfig, workIntervalSeconds: 1 })
     engine.tick({ activeApp: 'VSCode', idleSeconds: 0 }) // -> Break

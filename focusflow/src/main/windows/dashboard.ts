@@ -64,3 +64,10 @@ export function createDashboardWindow(): BrowserWindow {
   dashboardWindow = window
   return window
 }
+
+// For pushing live state (engine:state) without creating a window if none
+// is currently open — the tray/engine loop should never spawn a dashboard
+// just to talk to it.
+export function getDashboardWindow(): BrowserWindow | null {
+  return dashboardWindow && !dashboardWindow.isDestroyed() ? dashboardWindow : null
+}

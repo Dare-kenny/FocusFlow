@@ -8,6 +8,11 @@ export interface Settings {
   idleThresholdSeconds: number
   launchAtStartup: boolean
   onboardingComplete: boolean
+  // Not in the original doc table — added to back real General-settings
+  // toggles (the mockups also show a "Run in background" toggle, which is
+  // omitted here since Phase 3's hide-not-quit behaviour isn't optional).
+  soundEnabled: boolean
+  desktopNotificationsEnabled: boolean
 }
 
 const DEFAULT_SETTINGS: Settings = {
@@ -16,7 +21,9 @@ const DEFAULT_SETTINGS: Settings = {
   breakDurationSeconds: 20,
   idleThresholdSeconds: 60,
   launchAtStartup: false,
-  onboardingComplete: false
+  onboardingComplete: false,
+  soundEnabled: true,
+  desktopNotificationsEnabled: true
 }
 
 type SettingsStore = import('electron-store').default<Settings>

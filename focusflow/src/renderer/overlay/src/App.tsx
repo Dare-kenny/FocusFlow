@@ -17,7 +17,7 @@ function App(): React.JSX.Element {
       setTip(pickTip(show.tips))
       setPayload(show)
       setSecondsLeft(show.breakDurationSeconds)
-      playChime()
+      if (show.soundEnabled) playChime()
     })
   }, [])
 

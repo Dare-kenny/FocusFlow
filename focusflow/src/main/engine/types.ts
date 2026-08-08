@@ -12,7 +12,9 @@ export interface TickInput {
 }
 
 export type FocusEngineEvent =
-  | { type: 'stateChanged'; state: FocusState; previous: FocusState }
+  // endedSessionSeconds is only set when leaving Tracking — the duration of
+  // the work session that just ended, for screen-time reporting.
+  | { type: 'stateChanged'; state: FocusState; previous: FocusState; endedSessionSeconds?: number }
   | { type: 'tick'; accumulatedSeconds: number; remainingSeconds: number }
   | { type: 'breakDue' }
   | { type: 'breakCompleted' }

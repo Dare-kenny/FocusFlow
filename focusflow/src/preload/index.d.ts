@@ -1,5 +1,10 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { OverlayShowPayload, Settings, WeeklyStats } from '../main/ipc/channels'
+import type {
+  EngineStatePayload,
+  OverlayShowPayload,
+  Settings,
+  WeeklyStats
+} from '../main/ipc/channels'
 
 export interface API {
   overlay: {
@@ -13,6 +18,14 @@ export interface API {
   }
   stats: {
     week: () => Promise<WeeklyStats>
+  }
+  engine: {
+    getState: () => Promise<EngineStatePayload>
+    onState: (callback: (payload: EngineStatePayload) => void) => () => void
+  }
+  apps: {
+    running: () => Promise<string[]>
+    pickExecutable: () => Promise<string | null>
   }
 }
 

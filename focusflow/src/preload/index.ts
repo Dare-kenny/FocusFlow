@@ -3,6 +3,7 @@ import type { IpcRendererEvent } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import {
   CHANNELS,
+  type EngineStatePayload,
   type OverlayShowPayload,
   type Settings,
   type WeeklyStats
@@ -35,6 +36,25 @@ const api = {
   stats: {
     week(): Promise<WeeklyStats> {
       return ipcRenderer.invoke(CHANNELS.STATS_WEEK)
+    }
+  },
+  engine: {
+    getState(): Promise<EngineStatePayload> {
+      return ipcRenderer.invoke(CHANNELS.ENGINE_STATE)
+    },
+    onState(callback: (payload: EngineStatePayload) => void): () => void {
+      const listener = (_event: IpcRendererEvent, payload: EngineStatePayload): void =>
+        callback(payload)
+      ipcRenderer.on(CHANNELS.ENGINE_STATE, listener)
+      return () => ipcRenderer.removeListener(CHANNELS.ENGINE_STATE, listener)
+    }
+  },
+  apps: {
+    running(): Promise<string[]> {
+      return ipcRenderer.invoke(CHANNELS.APPS_RUNNING)
+    },
+    pickExecutable(): Promise<string | null> {
+      return ipcRenderer.invoke(CHANNELS.APPS_PICK_EXECUTABLE)
     }
   }
 }
