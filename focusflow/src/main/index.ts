@@ -2,9 +2,9 @@ import { app, shell, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
-import { startActiveWindowSpike } from './spikes/activeWindowSpike'
-import { startIdleSpike } from './spikes/idleSpike'
-import { startOverlaySpike } from './spikes/overlaySpike'
+import { FocusEngine } from './engine/focusEngine'
+import { getActiveWindowOwnerName } from './sensors/activeWindow'
+import { getIdleSeconds } from './sensors/idle'
 
 function createWindow(): void {
   // Create the browser window.
@@ -55,12 +55,24 @@ app.whenReady().then(() => {
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))
 
-  // Phase 0 sensor spikes — see ARCHITECTURE.md §8. Deleted in Phase 1 once
-  // the focus engine consumes real sensor data instead of console.log.
-  if (process.env['RUN_SPIKES']) {
-    startActiveWindowSpike()
-    startIdleSpike()
-    startOverlaySpike()
+  // Phase 1 console demo — see ARCHITECTURE.md §8. No UI yet: real sensors
+  // drive the engine and its events are logged. monitoredApps/intervals are
+  // hardcoded here until Phase 4 wires up the real settings store.
+  if (process.env['RUN_ENGINE']) {
+    const engine = new FocusEngine({
+      monitoredApps: (process.env['MONITORED_APPS'] ?? 'Code.exe,Code,WindowsTerminal.exe').split(
+        ','
+      ),
+      workIntervalSeconds: 20,
+      idleThresholdSeconds: 60
+    })
+    engine.on((event) => console.log('[engine]', event))
+
+    setInterval(async () => {
+      const activeApp = await getActiveWindowOwnerName()
+      const idleSeconds = getIdleSeconds()
+      engine.tick({ activeApp, idleSeconds })
+    }, 1000)
     return
   }
 
