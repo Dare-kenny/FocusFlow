@@ -2,6 +2,9 @@ import { app, shell, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
+import { startActiveWindowSpike } from './spikes/activeWindowSpike'
+import { startIdleSpike } from './spikes/idleSpike'
+import { startOverlaySpike } from './spikes/overlaySpike'
 
 function createWindow(): void {
   // Create the browser window.
@@ -51,6 +54,15 @@ app.whenReady().then(() => {
 
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))
+
+  // Phase 0 sensor spikes — see ARCHITECTURE.md §8. Deleted in Phase 1 once
+  // the focus engine consumes real sensor data instead of console.log.
+  if (process.env['RUN_SPIKES']) {
+    startActiveWindowSpike()
+    startIdleSpike()
+    startOverlaySpike()
+    return
+  }
 
   createWindow()
 
