@@ -158,7 +158,18 @@ async function startFocusEngine(): Promise<FocusController> {
       pausedUntil = Date.now() + 60 * 60 * 1000
     },
     breakNow: () => engine.forceBreak(),
-    getState: computeStatePayload
+    getState: computeStatePayload,
+    // Mutates the array in place rather than reassigning — the tick loop's
+    // `monitoredApps` closure and the engine's `config.monitoredApps` both
+    // hold this exact same array reference, so this is what lets adding an
+    // app from Settings take effect immediately instead of on next restart.
+    // A MONITORED_APPS env override, if set, is dev-only and intentionally
+    // takes precedence for the whole run — skip live updates while it's active.
+    setMonitoredApps: (apps: string[]) => {
+      if (process.env['MONITORED_APPS'] !== undefined) return
+      monitoredApps.length = 0
+      monitoredApps.push(...apps)
+    }
   }
 }
 
@@ -180,9 +191,6 @@ app.whenReady().then(async () => {
   ipcMain.on('ping', () => console.log('pong'))
 
   ipcMain.handle(CHANNELS.SETTINGS_GET, () => getSettings())
-  ipcMain.handle(CHANNELS.SETTINGS_SET, (_event, partial: Partial<Settings>) =>
-    updateSettings(partial)
-  )
   ipcMain.handle(CHANNELS.STATS_WEEK, () => getWeeklyStats())
 
   // apps:running backs the settings/onboarding app picker — deduplicated
@@ -234,6 +242,15 @@ app.whenReady().then(async () => {
 
   createDashboardWindow()
   const focusController = await startFocusEngine()
+  // Registered here (rather than alongside the other settings handlers
+  // above) so it can push monitoredApps changes straight into the running
+  // engine — otherwise an app added from Settings wouldn't be tracked until
+  // the whole app restarted, regardless of which app it was.
+  ipcMain.handle(CHANNELS.SETTINGS_SET, async (_event, partial: Partial<Settings>) => {
+    const updated = await updateSettings(partial)
+    if (partial.monitoredApps) focusController.setMonitoredApps(updated.monitoredApps)
+    return updated
+  })
   // Pull-based counterpart to the push in broadcastState() — lets the
   // dashboard fetch a snapshot on mount instead of waiting for the next
   // engine event, which could be seconds away (or a race with when its

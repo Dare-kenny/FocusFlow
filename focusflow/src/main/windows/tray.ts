@@ -6,6 +6,7 @@ export interface FocusController {
   pauseForOneHour: () => void
   breakNow: () => void
   getState: () => EngineStatePayload
+  setMonitoredApps: (apps: string[]) => void
 }
 
 // Background app behaviour — see ARCHITECTURE.md §8 Phase 3. The returned
