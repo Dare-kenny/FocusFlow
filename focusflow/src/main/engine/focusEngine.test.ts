@@ -106,4 +106,28 @@ describe('FocusEngine', () => {
     expect(events).toContain('breakCompleted')
     expect(engine.getState()).toBe('Idle')
   })
+
+  it('forceBreak triggers a break immediately regardless of accumulated seconds', () => {
+    const engine = new FocusEngine(baseConfig)
+    const events: string[] = []
+    engine.on((event) => events.push(event.type))
+
+    engine.forceBreak()
+
+    expect(events).toContain('breakDue')
+    expect(engine.getState()).toBe('Break')
+    expect(engine.getAccumulatedSeconds()).toBe(0)
+  })
+
+  it('forceBreak is a no-op when already in Break', () => {
+    const engine = new FocusEngine({ ...baseConfig, workIntervalSeconds: 1 })
+    engine.tick({ activeApp: 'VSCode', idleSeconds: 0 }) // -> Break
+
+    const events: string[] = []
+    engine.on((event) => events.push(event.type))
+    engine.forceBreak()
+
+    expect(events).toEqual([])
+    expect(engine.getState()).toBe('Break')
+  })
 })

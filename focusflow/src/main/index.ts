@@ -1,12 +1,23 @@
 import 'dotenv/config'
-import { app, BrowserWindow, ipcMain } from 'electron'
+import { app, ipcMain, type Tray } from 'electron'
 import { electronApp, optimizer } from '@electron-toolkit/utils'
 import { FocusEngine } from './engine/focusEngine'
-import { getActiveWindowOwnerName } from './sensors/activeWindow'
+import { getActiveWindowInfo } from './sensors/activeWindow'
 import { getIdleSeconds } from './sensors/idle'
 import { createDashboardWindow } from './windows/dashboard'
-import { closeOverlays, showOverlays } from './windows/overlay'
+import { closeOverlay, showOverlay } from './windows/overlay'
+import { createTray, type FocusController } from './windows/tray'
 import { CHANNELS } from './ipc/channels'
+
+// Without this, launching a second copy would start a second sensor loop
+// and fire two independent sets of break overlays — see ARCHITECTURE.md §8
+// Phase 3.
+const gotSingleInstanceLock = app.requestSingleInstanceLock()
+if (!gotSingleInstanceLock) {
+  app.quit()
+}
+
+let tray: Tray | null = null
 
 const RESTORATIVE_TIPS = [
   'Look at something at least 20 feet away.',
@@ -35,7 +46,7 @@ function envNumber(name: string, fallback: number): number {
 // window manager — see the arrows in ARCHITECTURE.md §2's diagram.
 // monitoredApps/intervals are env-overridable until Phase 4 wires up the
 // real settings store; defaults match ARCHITECTURE.md §5.
-function startFocusEngine(): void {
+function startFocusEngine(): FocusController {
   const engine = new FocusEngine({
     monitoredApps: (process.env['MONITORED_APPS'] ?? 'Code.exe,Code,WindowsTerminal.exe').split(
       ','
@@ -45,23 +56,44 @@ function startFocusEngine(): void {
   })
   const breakDurationSeconds = envNumber('BREAK_DURATION_SECONDS', 20)
 
+  // The id of the monitored app's window, as of the most recent tick where
+  // it was actually being tracked — this is what lets the overlay follow
+  // that specific window instead of covering the whole screen.
+  let currentWindowId: number | null = null
+
   engine.on((event) => {
     console.log('[engine]', event)
     if (event.type === 'breakDue') {
-      showOverlays({ tips: RESTORATIVE_TIPS, breakDurationSeconds })
+      showOverlay({ tips: RESTORATIVE_TIPS, breakDurationSeconds, windowId: currentWindowId })
     } else if (event.type === 'breakCompleted' || event.type === 'breakSkipped') {
-      closeOverlays()
+      closeOverlay()
     }
   })
 
   ipcMain.on(CHANNELS.OVERLAY_SKIP, () => engine.skipBreak())
   ipcMain.on(CHANNELS.OVERLAY_DONE, () => engine.completeBreak())
 
+  // "Pause for 1 hour" is a sensor-layer concern, not a new engine state —
+  // it just stops feeding the engine ticks for a while, rather than adding
+  // a fifth state to the diagram in ARCHITECTURE.md §4.
+  let pausedUntil = 0
+
   setInterval(async () => {
-    const activeApp = await getActiveWindowOwnerName()
+    if (Date.now() < pausedUntil) return
+    const info = await getActiveWindowInfo()
     const idleSeconds = getIdleSeconds()
-    engine.tick({ activeApp, idleSeconds })
+    engine.tick({ activeApp: info?.ownerName ?? null, idleSeconds })
+    if (info && engine.getState() === 'Tracking') {
+      currentWindowId = info.windowId
+    }
   }, 1000)
+
+  return {
+    pauseForOneHour: () => {
+      pausedUntil = Date.now() + 60 * 60 * 1000
+    },
+    breakNow: () => engine.forceBreak()
+  }
 }
 
 // This method will be called when Electron has finished
@@ -81,23 +113,44 @@ app.whenReady().then(() => {
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))
 
+  // Only touches the real Windows startup registry for packaged builds —
+  // never during `npm run dev`, which would otherwise add the raw electron
+  // dev binary to the developer's actual login items.
+  if (app.isPackaged) {
+    app.setLoginItemSettings({ openAtLogin: true })
+  }
+
   createDashboardWindow()
-  startFocusEngine()
+  const focusController = startFocusEngine()
+  // Held in a module-level variable — Electron garbage-collects (and
+  // silently removes) a Tray that nothing keeps a reference to.
+  tray = createTray(focusController, () => createDashboardWindow())
+
+  app.on('second-instance', () => {
+    createDashboardWindow()
+  })
 
   app.on('activate', function () {
     // On macOS it's common to re-create a window in the app when the
-    // dock icon is clicked and there are no other windows open.
-    if (BrowserWindow.getAllWindows().length === 0) createDashboardWindow()
+    // dock icon is clicked; createDashboardWindow() reuses the existing
+    // (possibly hidden) window instead of creating a duplicate.
+    createDashboardWindow()
   })
 })
 
 // Quit when all windows are closed, except on macOS. There, it's common
 // for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
+// explicitly with Cmd + Q. On Windows/Linux this is now effectively dead
+// in normal use — the dashboard hides rather than closes, and the tray
+// keeps the app alive — but it's kept as a safety net.
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()
   }
+})
+
+app.on('before-quit', () => {
+  tray?.destroy()
 })
 
 // In this file you can include the rest of your app's specific main process
