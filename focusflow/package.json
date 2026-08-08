@@ -14,6 +14,7 @@
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
     "test": "vitest run",
+    "whoami": "node scripts/whoami-window.js",
     "build": "npm run typecheck && electron-vite build",
     "postinstall": "electron-builder install-app-deps",
     "build:unpack": "npm run build && electron-builder --dir",
@@ -24,9 +25,9 @@
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
-    "active-win": "^8.2.1",
     "dotenv": "^17.4.2",
-    "electron-updater": "^6.3.9"
+    "electron-updater": "^6.3.9",
+    "get-windows": "^9.3.0"
   },
   "devDependencies": {
     "@electron-toolkit/eslint-config-prettier": "^3.0.0",

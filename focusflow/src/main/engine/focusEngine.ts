@@ -64,6 +64,14 @@ export class FocusEngine {
     }
   }
 
+  // "Break now" from the tray — forces a break from any state, bypassing
+  // the accumulated-seconds threshold entirely.
+  forceBreak(): void {
+    if (this.state === 'Break') return
+    this.transitionTo('Break')
+    this.emit({ type: 'breakDue' })
+  }
+
   completeBreak(): void {
     if (this.state !== 'Break') return
     this.transitionTo('Idle')
