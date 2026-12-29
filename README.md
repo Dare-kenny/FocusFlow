@@ -1,8 +1,8 @@
 # FocusFlow
 
 A local-first, context-aware desktop eye-break assistant. FocusFlow implements
-the 20-20-20 rule — every 20 minutes, look at something 20 feet away for 20
-seconds — but only counts time while you're genuinely working in an app you
+the 20-20-20 rule (every 20 minutes, look at something 20 feet away for 20
+seconds), but only counts time while you're genuinely working in an app you
 care about, not just because a clock is running.
 
 <!--
@@ -10,7 +10,7 @@ care about, not just because a clock is running.
   overlay appearing over a monitored app, Skip/Done working), save it as
   docs/break-demo.gif, and replace the line below with:
   ![FocusFlow break overlay demo](docs/break-demo.gif)
-  This is the single highest-leverage thing this README can have — for a
+  This is the single highest-leverage thing this README can have. For a
   desktop utility, the GIF is what decides whether anyone reads further.
   ScreenToGif or Xbox Game Bar (Win+G) both work well for this.
 -->
@@ -20,7 +20,7 @@ care about, not just because a clock is running.
 
 A plain interval timer is trivial and already exists. The value here is in
 counting time only when a monitored application holds focus _and_ you're
-actually present — idle time doesn't count, and switching to something you
+actually present. Idle time doesn't count, and switching to something you
 didn't ask to be tracked doesn't count either.
 
 - **Local-first, zero telemetry.** No accounts, no server, no network calls.
@@ -29,7 +29,7 @@ didn't ask to be tracked doesn't count either.
 - **Context-aware, not clock-aware.** Time only accumulates while a monitored
   app is focused and you're not idle.
 - **User autonomy over enforcement.** The break overlay interrupts but never
-  traps — Skip is always one click away.
+  traps. Skip is always one click away.
 
 ## Features
 
@@ -39,7 +39,7 @@ didn't ask to be tracked doesn't count either.
 - The break overlay tracks and resizes with the monitored app's own window
   live, rather than blacking out the whole screen
 - A weekly view of completed vs. skipped breaks, screen time, and compliance
-- Runs from the tray in the background — closing the dashboard doesn't quit
+- Runs from the tray in the background, so closing the dashboard doesn't quit
   the app
 - Settings and break history persist across restarts; nothing is ever sent
   anywhere
@@ -77,7 +77,7 @@ flowchart TB
 ```
 
 The focus engine is a pure TypeScript state machine with zero Electron
-imports — every decision it makes is driven entirely by the
+imports. Every decision it makes is driven entirely by the
 `tick(activeApp, idleSeconds)` calls fed into it, which is what makes it
 unit-testable without ever launching a window.
 
@@ -100,7 +100,7 @@ followed.
 ## Platform support
 
 FocusFlow was built and tested primarily on Windows. macOS and Linux are
-expected to mostly work but are untested — here's what's known:
+expected to mostly work but are untested. Here's what's known:
 
 | Concern             | Windows | macOS                                                                     | Linux                                 |
 | ------------------- | ------- | ------------------------------------------------------------------------- | ------------------------------------- |
@@ -110,12 +110,12 @@ expected to mostly work but are untested — here's what's known:
 
 ## Tech stack
 
-- [Electron](https://electronjs.org) + [electron-vite](https://electron-vite.org) — main/preload/renderer build pipeline
+- [Electron](https://electronjs.org) + [electron-vite](https://electron-vite.org): main/preload/renderer build pipeline
 - React 19 + TypeScript
-- [`get-windows`](https://github.com/sindresorhus/get-windows) — foreground window and open-window enumeration
-- [`electron-store`](https://github.com/sindresorhus/electron-store) — local JSON persistence
-- [Vitest](https://vitest.dev) — unit tests for the focus engine
-- No chart library, no UI framework — the radial countdown and weekly chart are plain SVG/CSS
+- [`get-windows`](https://github.com/sindresorhus/get-windows): foreground window and open-window enumeration
+- [`electron-store`](https://github.com/sindresorhus/electron-store): local JSON persistence
+- [Vitest](https://vitest.dev): unit tests for the focus engine
+- No chart library, no UI framework: the radial countdown and weekly chart are plain SVG/CSS
 
 ## Getting started
 
@@ -127,11 +127,11 @@ npm run dev
 ```
 
 On first launch you'll go through a short onboarding flow to pick which apps
-to monitor, and land on a working dashboard — no config file editing
+to monitor, and land on a working dashboard, with no config file editing
 required.
 
 A few dev-only tuning knobs (fast work intervals for testing, etc.) are
-available via a `.env` file — copy `.env.example` to `.env` to use them.
+available via a `.env` file. Copy `.env.example` to `.env` to use them.
 
 ### Useful scripts
 
