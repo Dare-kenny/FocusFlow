@@ -15,7 +15,6 @@ care about, not just because a clock is running.
   ScreenToGif or Xbox Game Bar (Win+G) both work well for this.
 -->
 
-> 🎬 _A demo GIF of the break overlay goes here._
 
 ## Why
 
